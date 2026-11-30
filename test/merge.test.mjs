@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {mergeClients, normalizePhone, normalizeEmail} from '../src/merge.mjs';
 import {fetchAll} from '../src/fetch.mjs';
 
-const crm = (id, phone, email, amount = 1, extra = {}) => ({id, name: id, phone, email, amount, updated_at: '2026-10-01T10:00:00Z', status: 'active', ...extra});
-const erp = (code, phones, emails, balance = 1, extra = {}) => ({code, full_name: code, contacts: {phones, emails}, balance, changed: '2026-10-02T10:00:00Z', ...extra});
+const crm = (id, phone, email, amount = 200, extra = {}) => ({id, name: id, phone, email, amount, updated_at: '2026-10-01T10:00:00Z', status: 'active', ...extra});
+const erp = (code, phones, emails, balance = 200, extra = {}) => ({code, full_name: code, contacts: {phones, emails}, balance, changed: '2026-10-02T10:00:00Z', ...extra});
 
 test('normalizes Russian phone variants and email; rejects invalid contacts', () => {
   for (const value of ['8 (999) 123-45-67', '+7 999 1234567', '9991234567']) assert.equal(normalizePhone(value), '+79991234567');
@@ -15,10 +15,10 @@ test('normalizes Russian phone variants and email; rejects invalid contacts', ()
 
 test('merges a transitive cross-source chain; latest name; exact decimal sum', () => {
   const {result} = mergeClients([
-    crm('a', '+79160000001', 'a@x.ru', 0.1),
-    crm('b', '+79160000002', 'b@x.ru', 0.2, {name: 'Latest', updated_at: '2026-10-05T00:00:00Z'})
+    crm('a', '+79160000001', 'a@x.ru', 100.1),
+    crm('b', '+79160000002', 'b@x.ru', 100.2, {name: 'Latest', updated_at: '2026-10-05T00:00:00Z'})
   ], [erp('c', ['+79160000001', '+79160000002'], [], 0.3)]);
-  assert.deepEqual(result.clients, [{name: 'Latest', phones: ['+79160000001', '+79160000002'], emails: ['a@x.ru', 'b@x.ru'], amount: 0.6, sources: ['crm', 'erp']}]);
+  assert.deepEqual(result.clients, [{name: 'Latest', phones: ['+79160000001', '+79160000002'], emails: ['a@x.ru', 'b@x.ru'], amount: 200.6, sources: ['crm', 'erp']}]);
   assert.equal(result.stats.duplicates_merged, 2);
 });
 
@@ -60,6 +60,21 @@ test('repeated runs and input reordering produce identical output', () => {
   const rows = [crm('a', '+79160000001', 'a@x.ru'), crm('b', '+79160000001', 'b@x.ru'), crm('c', '', 'c@x.ru')];
   assert.deepEqual(mergeClients(rows, []), mergeClients([...rows].reverse(), []));
   assert.deepEqual(mergeClients(rows, []), mergeClients(rows, []));
+});
+
+test('filters final totals below 200 after merging; keeps 200; preserves pre-filter stats', () => {
+  const {result} = mergeClients([
+    crm('a', '+79160000001', 'a@x.ru', 120),
+    crm('b', '+79160000002', 'b@x.ru', 199.99),
+    crm('c', '+79160000003', 'c@x.ru', 200),
+    crm('d', '+79160000004', 'd@x.ru', -1),
+    crm('e', '+79160000005', 'e@x.ru', 80)
+  ], [
+    erp('aa', ['+79160000001'], [], 90),
+    erp('ee', ['+79160000005'], [], 90)
+  ]);
+  assert.deepEqual(result.clients.map(x => x.amount).sort((a, b) => a - b), [200, 210]);
+  assert.deepEqual(result.stats, {crm_fetched: 5, erp_fetched: 2, records_dropped: 0, duplicates_merged: 2, unique_clients: 2});
 });
 
 test('fetches all total_pages with token header and checks counts', async () => {

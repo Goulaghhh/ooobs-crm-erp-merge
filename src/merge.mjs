@@ -120,7 +120,7 @@ export function mergeClients(crm, erp) {
       amount: Number(total) / 100,
       sources: [...new Set(group.map(x => x.source))].sort()
     };
-  });
+  }).filter(client => client.amount >= 200);
   clients.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b), 'en'));
   return {
     result: {
